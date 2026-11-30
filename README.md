@@ -1,14 +1,14 @@
 # NumAI for Casio Graph Math+
 
-Revision notes, equation sheets, solvers and a CAS calculator in a native 396 × 224 Casio add-in. Current release: **v0.1.4-r1**.
+Revision notes, equation sheets, solvers and a CAS calculator in a native 396 × 224 Casio add-in. Current release: **v0.1.4-r2**.
 
 Download the .g3a from [Releases](https://github.com/cis5123467-sudo/numai-casio/releases/latest). Copy it to the root of the calculator's USB storage, eject the calculator, then launch NumAI from MPM's TOOLS add-ins menu. The target is **Graph Math+ OS 02.00.2202 with Math+ Mod (MPM)**. Back up your NumAI save files before replacing an existing installation.
 
 ## Revision and solving
 
 - Edexcel IGCSE Mathematics, OCR Level 3 Additional Mathematics and Edexcel A level Mathematics, with worked examples.
-- Separate AQA GCSE Biology, Chemistry and Physics courses with a Key Ideas summary at the top of all 34 sections, including required practicals and shared science skills. Notes, summaries, equations, examples and unit definitions match NumWorks v0.1.4-r1.
-- The Chemistry Displayed Formulae library shows 18 molecules with all bonds, molecular formulae and links to the relevant topic. Organic notes include diagrams and a side-by-side comparison of butane and methylpropane.
+- Separate AQA GCSE Biology, Chemistry and Physics courses with a Key Ideas summary at the top of all 34 sections, including required practicals and shared science skills. Notes, summaries, equations, examples and unit definitions match NumWorks v0.1.4-r2.
+- The Chemistry Displayed Formulae library has 39 compounds and 18 worked reactions, including esterification, alcohol and alkene reactions, and addition and polyester repeat units. Press CATALOG for the linked organic topic or OK on relevant course notes for Displayed examples.
 - Course search by all entered words, course name, reference, topic and note content. Title and specification matches rank above mentions in notes. Equation search by names, symbols, units, topics and references.
 - Physics and Chemistry equation sheets with variables and units, worked examples, use cases, rearrangements and subject-selecting solvers. Press TOOLS on a course card or Key Ideas page to open the related equations. BACK from a summary’s linked fact sheet returns to the same scroll position.
 - Unit conversion with a NumAI clipboard, formula rearrangement for the supplied Physics equations, a trigonometric equation solver and a triangle solver.
@@ -70,7 +70,7 @@ Install Python 3, the packages in requirements-dev.txt, SH GCC and a Math+-aware
     python3 -m pip install -r requirements-dev.txt
     python3 tools/build.py
 
-The build verifies shared curriculum, equations and units against the NumWorks v0.1.4 source hashes. The result is `release/numai-casio-v0.1.4-r1.g3a`. Future packages use `numai-casio-v<version>.g3a`. Build output goes to build/. The installed fxsdk command supplies include/library paths. The toolchain must provide fxconv, fxgxa, sh-elf-gcc, libgint-cg, fxlibc, OpenLibm and the colour linker script.
+The build verifies shared curriculum, equations and units against the NumWorks v0.1.4-r2 source hashes. The result is `release/numai-casio-v0.1.4-r2.g3a`. Future packages use `numai-casio-v<version>.g3a`. Build output goes to build/. The installed fxsdk command supplies include/library paths. The toolchain must provide fxconv, fxgxa, sh-elf-gcc, libgint-cg, fxlibc, OpenLibm and the colour linker script.
 
 This release used SH GCC 15.2.0, fxSDK dev a6e46eb6, gint dev 463f180f, fxlibc dev b96335c2 and OpenLibm 9828d2e3. The existing Math+-aware toolchain includes its established startup adaptation. NumAI additionally normalises physical event positions for all five upper keyboard rows, correcting older gint event translations that cover only three rows. Both held and newly pressed keys consequently select the same app action.
 
@@ -89,14 +89,14 @@ This release used SH GCC 15.2.0, fxSDK dev a6e46eb6, gint dev 463f180f, fxlibc d
     python3 tools/chemistry_screens.py
     python3 tools/smoke.py
     python3 tools/math_screens.py
-    python3 tools/check_mpm.py /path/to/mpm-v1.1 release/numai-casio-v0.1.4-r1.g3a
+    python3 tools/check_mpm.py /path/to/mpm-v1.1 release/numai-casio-v0.1.4-r2.g3a
 
 The native-controls host test requires a C compiler and the gint headers at CASIO_SDK's include path. The emulator scripts run the actual release G3A in emuCasioCalc's fx-CG50 model and save screenshots/logs to verification/. The original MPM C metadata/discovery functions are compiled by the MPM check. The historical save fixture contains a synthetic 5×5 calculation.
 
-See the [v0.1.4-r1 release notes](docs/releases/0.1.4-r1.md). Physical testing of v0.1.4-r1 on Graph Math+ is pending.
+See the [v0.1.4-r2 release notes](docs/releases/0.1.4-r2.md). Physical testing of v0.1.4-r2 on Graph Math+ is pending.
 
 ## Source and acknowledgements
 
-The shared course, equation, unit and displayed-formula data comes from NumWorks v0.1.4 at commit `2b8dede58f425ac64be7304b2bc9c92097c8789c`. The [parity manifest](data/numworks-0.1.4-parity.json) records the source paths and Git hashes. The Key Ideas equation links come from NumWorks v0.1.4-r1 at commit `4401c2fd1288f9dd040134964be3136ac9774376`. Casio retains its native rendering, controls, packaging and USB sessions.
+The shared course, equation, unit and displayed-formula data comes from NumWorks v0.1.4-r2 at commit `8e59f1f575298a6064dbb9e73e955e7a12307087`. The [parity manifest](data/numworks-0.1.4-r2-parity.json) records the source paths and Git hashes. The Key Ideas equation links were introduced in NumWorks v0.1.4-r1 at commit `4401c2fd1288f9dd040134964be3136ac9774376`. Casio retains its native rendering, controls, packaging and USB sessions.
 
 Native fonts and rendering APIs come from gint by Lephenixnoir and contributors. Its upstream permission statement is preserved in vendor/gint/UPSTREAM-README.md. The bundled fxlibc printf implementation is CC0, with its license in vendor/fxlibc/LICENSE. Other toolchain components are installed dependencies rather than vendored source.

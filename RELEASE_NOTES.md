@@ -1,3 +1,31 @@
+# NumAI Casio v0.1.4-r2
+
+For **Casio Graph Math+ on OS 02.00.2202 with Math+ Mod (MPM)**. This revision ports the organic chemistry content and navigation from NumWorks v0.1.4-r2 at commit `8e59f1f575298a6064dbb9e73e955e7a12307087`.
+
+## Organic chemistry
+
+- Open **TOOLS → Displayed Formulae** below the Chemistry equation sheet. The library now has **39 compounds**, including alcohol isomers, 1,2-dibromoethane, eight esters, and the C₂–C₆ terminal diols and dicarboxylic acids. Cards show the displayed structure, molecular formula and relevant condensed formula. The diol and diacid cards show both functional groups and the general formula.
+- **Esterification equations** follows the acid and alcohol through to the ester and water in eight worked examples. Ethyl ethanoate is the main AQA example. The other named esters are marked **Extra practice**.
+- **Other organic equations** covers complete and incomplete combustion of butan-1-ol, oxidation of ethanol, hydration and bromination of ethene, and glucose fermentation. Press **LEFT/RIGHT** to move between the equation overview and individual reactant and product structures.
+- **Addition polymer repeat units** covers poly(ethene) and poly(propene). **Polyester repeat units (higher only)** covers two worked examples, including formation of ester links, water production, colour-coded monomer fragments, and bracketed repeat units with continuation bonds. The course notes identify condensation polymerisation as separate Chemistry, Higher only.
+
+## Notes and navigation
+
+- Press **CATALOG** on a structure or reaction step in the reference to open its AQA Organic Chemistry notes. Press **CATALOG** again to go to the chapter list at that topic.
+- Press **OK** on relevant notes to open **Displayed examples**. Diagrams, equation overviews and repeat units also appear inline. Returning from a link preserves the reaction step or note scroll position.
+- Grouped chemical counts in parentheses and square brackets render as subscripts. Diagrams use the wider Casio screen, with separate space for explanation and controls.
+- All course notes, compound and reaction data, formulas, and reaction-step explanations match the pinned NumWorks release. The build verifies the shared content hashes, and the port preserves the same selection and ordering for inline diagrams and Displayed examples. The existing 109 equation links across 34 Key Ideas pages are included.
+
+Copy `numai-casio-v0.1.4-r2.g3a` to the root of your calculator's USB storage, eject it, and open NumAI through MPM's TOOLS add-ins menu. Keep `numai.sav` and `numai.bak` to retain existing sessions.
+
+## Validation
+
+Host checks covered atom counts for all 39 compound diagrams, all 18 reaction entries and 68 individual steps, exact topic links through the Casio CATALOG action, both ways back to the source view, grouped subscripts, and the 109 Key Ideas links. The packaged add-in was checked in emuCasioCalc's fx-CG50 colour model, including the 39 diagrams, all reaction pages, notes navigation, and calculator and save regressions. The G3A package metadata and icon checks passed. Physical Graph Math+ testing is pending.
+
+SHA-256 `dcb914d5a85ea091925683133dc2b021dde718c62e1158989b0bd2d719b3e594`
+
+---
+
 # NumAI Casio v0.1.4-r1
 
 This revision matches the Key Ideas equation links in NumWorks NumAI v0.1.4-r1, commit `4401c2fd1288f9dd040134964be3136ac9774376`.

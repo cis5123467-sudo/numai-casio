@@ -75,9 +75,10 @@ static int join(LayoutKind kind,int a,int b) {
 
 static const char *closing(const char *first,const char *end) {
     int depth = 0;
+    char opener = *first, closer = opener == '[' ? ']' : ')';
     for (const char *p=first;p<end;p++) {
-        if (*p=='(') depth++;
-        if (*p==')' && --depth==0) return p;
+        if (*p == opener) depth++;
+        if (*p == closer && --depth == 0) return p;
     }
     return NULL;
 }
@@ -144,19 +145,34 @@ static int parse_span(const char *start,const char *end,bool small,int depth) {
         return join(Adjacent,sign,parse_math(start+3,end,small,depth+1));
     }
     for (const char *p=start;p<end;p++) {
-        if (*p!='(') continue;
+        bool square = *p == '[';
+        if (!square && *p != '(') continue;
         const char *close = closing(p,end);
         if (!close) break;
-        bool root = p-start>=4 && !strncmp(p-4,"sqrt",4);
+        if (square && (end-close < 5 || close[1] != '_' || close[2] != '{')) continue;
+        bool root = !square && p-start>=4 && !strncmp(p-4,"sqrt",4);
         const char *prefix_end = root ? p-4 : p;
         int child = parse_math(p+1,close,small,depth+1);
-        int group = join(root?Radical:Parentheses,child,0);
+        int group;
+        if (square) {
+            int left = leaf(p, 1, 0, small), right = leaf(close, 1, 0, small);
+            group = join(Adjacent, join(Adjacent, left, child), right);
+        } else group = join(root ? Radical : Parentheses, child, 0);
         if (prefix_end>start) {
             int prefix = parse_math(start,prefix_end,small,depth+1);
             group = join(Adjacent,prefix,group);
         }
-        if (close+1<end) {
-            int suffix = parse_math(close+1,end,small,depth+1);
+        const char *after = close+1;
+        if (end-after >= 4 && after[0] == '_' && after[1] == '{') {
+            const char *sub_end = memchr(after+2, '}', (size_t)(end-after-2));
+            if (sub_end) {
+                int sub = leaf(after+2,(int)(sub_end-after-2),0,true);
+                group = join(Lowered,group,sub);
+                after = sub_end+1;
+            }
+        }
+        if (after<end) {
+            int suffix = parse_math(after,end,small,depth+1);
             group = join(Adjacent,group,suffix);
         }
         return group;

@@ -32,7 +32,7 @@ typedef enum { Prompt, Toolbox, Chapters, Topics, TopicMenu, Examples, Form, Rea
                UnitGroups, UnitFrom, UnitTo, UnitValue, UnitResult, Favourites,
                ToolForm, ToolOutput, DecimalPlaces, CalcHistory, CalcExtras,
                GeneralMenu, EquationFavourites, SessionName, SessionList, About, HistoryResult, Search, RelatedEquations,
-               OrganicFamilies, OrganicList, OrganicDetail } Page;
+               OrganicFamilies, OrganicList, OrganicDetail, OrganicTopicList, OrganicTopicDetail } Page;
 typedef enum { CoursePins, PhysicsPins, ChemistryPins } FavouriteGroup;
 typedef enum { MenuCourses, MenuEquations, MenuNewSession, MenuOpenSession,
                MenuHistory, MenuShortcuts, MenuPreferences, MenuAbout, GeneralCount } GeneralItem;
@@ -76,6 +76,7 @@ static const char *const extra_tool_names[] = {"Trigonometric equation solver", 
 
 static Page page, form_parent, result_parent, reading_parent;
 static Page general_parent, toolbox_parent, cas_parent, favourite_parent;
+static Page topics_parent = Chapters;
 static bool general_active;
 static Page equation_parent = PhysicsList, tool_parent = CasMenu;
 static Page search_parent, related_parent;
@@ -91,7 +92,9 @@ static Selection general_selection, equation_favourite_selection, session_select
 static Selection course_selection, chapter_selection, topic_selection, topic_action, cas_selection, settings_selection;
 static Selection history_selection, example_selection, physics_selection, physics_subject;
 static Selection unit_group, unit_from, unit_to;
-static Selection organic_family, organic_choice;
+static Selection organic_family, organic_choice, organic_topic_choice;
+static OrganicTopic organic_course_topic;
+static int organic_reference_stage, organic_topic_stage;
 
 static Selection favourite_selection, decimal_selection, physics_list_selection;
 static FavouriteGroup favourite_group;
@@ -557,7 +560,8 @@ static const char *selection_text(Page menu, int i) {
     switch (menu) {
         case Toolbox: return i == 0 ? "Favourites" : i == 1 ? "Search topics" : courses[i - 2].title;
         case OrganicFamilies: return organic_families[i].name;
-        case OrganicList: return organic_molecules[organic_families[organic_family.row].first + i].name;
+        case OrganicList: return organic_entry_name(organic_families[organic_family.row].first + i);
+        case OrganicTopicList: return organic_entry_name(organic_topic_entry(organic_course_topic, i));
         case RelatedEquations: {
             const SearchMatch *match = &related_matches[i];
             if (!match->equation || !match_equation(match)->higher) return match_title(match);
@@ -630,6 +634,11 @@ static int count_for(Page menu) {
         case Examples: return 1 + EXTRA_EXAMPLES;
         case OrganicFamilies: return organic_family_count;
         case OrganicList: return organic_families[organic_family.row].count;
+        case OrganicTopicList: {
+            int count = 0;
+            while (organic_topic_entry(organic_course_topic, count) >= 0) count++;
+            return count;
+        }
         case CasMenu: return CasCount;
         case GeneralMenu: return GeneralCount;
         case EquationFavourites: return 2;
@@ -668,6 +677,7 @@ static Selection *selection_for(Page menu) {
         case Examples: return &example_selection;
         case OrganicFamilies: return &organic_family;
         case OrganicList: return &organic_choice;
+        case OrganicTopicList: return &organic_topic_choice;
         case CasMenu: return &cas_selection;
         case PhysicsList: return &physics_list_selection;
         case PhysicsSubjects: return &physics_subject;
@@ -1096,7 +1106,8 @@ static void draw(void) {
         case UnitValue: case UnitResult: draw_unit_conversion(); break;
         case OrganicFamilies: draw_list("Displayed Formulae", NULL, true); break;
         case OrganicList: draw_list(organic_families[organic_family.row].name, NULL, false); break;
-        case OrganicDetail: draw_organic_detail(); break;
+        case OrganicTopicList: draw_list("Displayed examples", NULL, false); break;
+        case OrganicDetail: case OrganicTopicDetail: draw_organic_detail(); break;
         case CasMenu: draw_list("Equations and CAS", NULL, true); break;
         case GeneralMenu: draw_list("NumAI menu", NULL, true); break;
         case EquationFavourites: draw_list("Equation favourites", NULL, false); break;
@@ -1168,8 +1179,14 @@ static void draw(void) {
                 wrap_topic_reading();
             }
             reader(30, FOOTER - 3);
-            footer(reading_is_topic() && related_count ? "TOOLS: related equations   UP/DOWN   BACK" :
-                   "UP/DOWN: scroll    BACK: return");
+            if (reading_organic_topic()) {
+                footer(reading_parent == OrganicDetail ? "OK: diagrams   CATALOG: topics   BACK" :
+                       related_count ? "OK: diagrams   TOOLS: equations   BACK" :
+                                       "OK: displayed examples   UP/DOWN   BACK");
+            } else {
+                footer(reading_is_topic() && related_count ? "TOOLS: related equations   UP/DOWN   BACK" :
+                       "UP/DOWN: scroll    BACK: return");
+            }
             break;
         case Result:
             header(operation_names[result_operation], NULL, false);
@@ -1618,12 +1635,14 @@ static void back(void) {
         case OrganicFamilies: page = CasMenu; break;
         case OrganicList: page = OrganicFamilies; break;
         case OrganicDetail: page = OrganicList; break;
+        case OrganicTopicDetail: page = OrganicTopicList; break;
+        case OrganicTopicList: page = Reading; break;
         case CasMenu: page = cas_parent; break;
         case GeneralMenu: page = general_parent; general_active = false; break;
         case About: case SessionName: case SessionList: page = GeneralMenu; break;
         case EquationFavourites: page = CasMenu; break;
         case Chapters: page = Toolbox; break;
-        case Topics: page = Chapters; break;
+        case Topics: page = topics_parent; break;
         case TopicMenu:
             page = favourite_origin ? Favourites : Topics;
             favourite_origin = false;
@@ -1681,6 +1700,7 @@ static void choose(void) {
             break;
         case Chapters:
             topic_selection = (Selection){0};
+            topics_parent = Chapters;
             page = Topics;
             break;
         case Topics:
@@ -1772,7 +1792,12 @@ static void choose(void) {
             organic_choice = (Selection){0};
             page = OrganicList;
             break;
+        case OrganicTopicList:
+            organic_topic_stage = 0;
+            page = OrganicTopicDetail;
+            break;
         case OrganicList:
+            organic_reference_stage = 0;
             page = OrganicDetail;
             break;
         case EquationFavourites:
@@ -2097,8 +2122,8 @@ static int menu_shortcut(int key, bool shifted, bool alphabetic, char letter) {
 }
 
 static void open_organic_topic(void) {
-    const OrganicFamily *family = &organic_families[organic_family.row];
-    const char *section = organic_molecules[family->first + organic_choice.row].section;
+    OrganicTopic target = organic_entry_topic(selected_organic_entry());
+    const char *section = organic_topic_sections[target];
     size_t length = strlen(section);
     for (int i = 0; i < course_count; i++) {
         if (strcmp(courses[i].code, "8462")) continue;
@@ -2106,7 +2131,8 @@ static void open_organic_topic(void) {
             const Chapter *chapter = &courses[i].chapters[j];
             for (int k = 0; k < chapter->count; k++) {
                 const Topic *item = &chapter->topics[k];
-                if (strncmp(item->course, section, length) || item->course[length] != '\n') continue;
+                if (strcmp(item->title, organic_topic_titles[target]) ||
+                    strncmp(item->course, section, length) || item->course[length] != '\n') continue;
                 course_selection = (Selection){i,0};
                 chapter_selection = (Selection){j,0};
                 topic_selection = (Selection){k,0};
@@ -2354,8 +2380,19 @@ static bool handle_key(int key, bool shifted, bool alphabetic) {
         else if (key == eadk_key_left) back();
         return true;
     }
-    if (page == OrganicDetail) {
-        if (key == eadk_key_ok || key == eadk_key_exe || key == eadk_key_toolbox) open_organic_topic();
+    if (page == OrganicDetail || page == OrganicTopicDetail) {
+        int entry = selected_organic_entry();
+        bool reaction = entry >= OrganicReactionFirst;
+        int *stage = page == OrganicTopicDetail ? &organic_topic_stage : &organic_reference_stage;
+        if (key == eadk_key_toolbox || (!reaction && (key == eadk_key_ok || key == eadk_key_exe))) {
+            if (page == OrganicTopicDetail) page = Reading;
+            else open_organic_topic();
+        } else if (reaction) {
+            int last = organic_reactions[entry - OrganicReactionFirst].stage_count;
+            if (key == eadk_key_left && *stage > 0) (*stage)--;
+            if ((key == eadk_key_right || key == eadk_key_ok || key == eadk_key_exe) &&
+                *stage < last) (*stage)++;
+        }
         return true;
     }
     if (page == PhysicsDetail) {
@@ -2433,7 +2470,20 @@ static bool handle_key(int key, bool shifted, bool alphabetic) {
             read_offset += key == eadk_key_up ? -1 : 1;
             return true;
         }
-        if (page == Reading) return true;
+        if (page == Reading) {
+            if (key == eadk_key_ok || key == eadk_key_exe) {
+                OrganicTopic target = reading_organic_topic();
+                if (target) {
+                    organic_course_topic = target;
+                    organic_topic_choice = (Selection){0};
+                    page = OrganicTopicList;
+                }
+            } else if (key == eadk_key_toolbox && reading_parent == OrganicDetail) {
+                topics_parent = OrganicDetail;
+                page = Topics;
+            }
+            return true;
+        }
     }
     if (page == Form) {
         if (key == eadk_key_up && active_field > 0) active_field--;

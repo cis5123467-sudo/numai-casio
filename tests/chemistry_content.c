@@ -12,9 +12,39 @@ int casio_width(const char *s,int n,bool small,bool bold) {
     int length=(int)strlen(s); if(n>=0 && n<length)length=n;
     return length*(small?5:bold?8:7);
 }
-void casio_text(int x,int y,const char *s,uint16_t a,uint16_t b,bool small,bool large,bool bold) {(void)x;(void)y;(void)s;(void)a;(void)b;(void)small;(void)large;(void)bold;}
+static int atom_counts[4];
+static bool count_atoms;
+void casio_text(int x,int y,const char *s,uint16_t a,uint16_t b,bool small,bool large,bool bold) {
+    (void)a; (void)b; (void)small; (void)large; (void)bold;
+    if (!count_atoms) return;
+    const char *const elements[] = {"C", "H", "O", "Br"};
+    for (int i = 0; i < 4; i++) if (!strcmp(s, elements[i])) {
+        atom_counts[i]++;
+        assert(x >= 0 && x + casio_width(s, -1, false, true) < EADK_SCREEN_WIDTH);
+        assert(y >= 25 && y + 14 < FOOTER);
+    }
+}
+
 void eadk_display_push_rect_uniform(eadk_rect_t r,eadk_color_t c) {(void)r;(void)c;}
 extern const Course pinned_sciences[];
+
+static bool grouped_count_is_lowered;
+
+static void record_formula_index(int x, int y, const char *text, uint16_t ink, uint16_t paper, bool small) {
+    (void)x; (void)ink; (void)paper;
+    if (!strcmp(text, "4")) grouped_count_is_lowered = small && y > 96;
+}
+
+static void check_grouped_counts(void) {
+    const MathCanvas canvas = {record_formula_index, rectangle, Ink, White};
+    const char *const formulae[] = {"HOOC(CH_{2})_{4}COOH", "O=CH[CH(OH)]_{4}CH_{2}OH"};
+    for (unsigned i = 0; i < sizeof(formulae) / sizeof(*formulae); i++) {
+        grouped_count_is_lowered = false;
+        paint_math(formulae[i], EADK_SCREEN_WIDTH - 22, 11, 100, &canvas);
+        assert(grouped_count_is_lowered);
+    }
+}
+
 static void check_summary_links(void) {
     int summaries = 0, links = 0, higher = 0, single = 0, multiple = 0;
     for (int course_index = 3; course_index < 6; course_index++) {
@@ -88,8 +118,8 @@ int main(void) {
                 const Topic *before=&a->topics[i], *after=NULL;
                 for(int j=0;j<b->count;j++) if(!strcmp(before->title,b->topics[j].title))after=&b->topics[j];
                 assert(after);
-                assert(!strncmp(after->course,before->course,strlen(before->course)));
-                assert(!strcmp(after->course,before->course));
+                if (s != 2 || strncmp(before->course, "4.7.", 4))
+                    assert(!strcmp(after->course,before->course)); /* Organic notes are pinned by the r2 manifest. */
                 if(before->example)assert(after->example && !strcmp(after->example,before->example));
                 if(s==2)retained++;
             }
@@ -127,7 +157,7 @@ int main(void) {
     page=CasMenu;
     assert(handle_key(eadk_key_four,false,false));
     assert(page==OrganicFamilies);
-    int diagrams=0;
+    int diagrams=0, equations=0, stages=0;
     for(int f=0;f<organic_family_count;f++) {
         organic_family=(Selection){f,0};
         choose();
@@ -136,21 +166,72 @@ int main(void) {
             organic_choice=(Selection){i,0};
             choose();
             assert(page==OrganicDetail);
+            int entry = selected_organic_entry();
+            OrganicTopic target = organic_entry_topic(entry);
+            int stage = 0;
+            if (entry < OrganicReactionFirst) {
+                const OrganicMolecule *molecule = &organic_molecules[entry];
+                memset(atom_counts, 0, sizeof(atom_counts));
+                count_atoms = true;
+                draw_organic_structure(molecule, EADK_SCREEN_WIDTH / 2, 28, false, White, 0);
+                count_atoms = false;
+                const char *formula = molecule->formula;
+                int expected[4] = {0};
+                while (*formula) {
+                    int element = *formula == 'C' ? 0 : *formula == 'H' ? 1 : *formula == 'O' ? 2 : 3;
+                    formula += element == 3 ? 2 : 1;
+                    int count = 1;
+                    if (*formula == '_') {
+                        assert(formula[1] == '{');
+                        count = atoi(formula + 2);
+                        formula = strchr(formula, '}') + 1;
+                    }
+                    expected[element] += count;
+                }
+                assert(!memcmp(expected, atom_counts, sizeof(expected)));
+                diagrams++;
+            } else {
+                const OrganicReaction *reaction = &organic_reactions[entry - OrganicReactionFirst];
+                handle_key(eadk_key_left, false, false);
+                assert(organic_reference_stage == 0);
+                while (stage < reaction->stage_count) {
+                    stage++;
+                    handle_key(eadk_key_right, false, false);
+                    assert(organic_reference_stage == stage);
+                }
+                handle_key(eadk_key_right, false, false);
+                assert(organic_reference_stage == stage);
+                stages += stage;
+                equations++;
+            }
             assert(handle_key(eadk_key_toolbox,false,false));
-            assert(page==Reading && !strcmp(course()->code,"8462"));
-            read_length=0;
+            assert(page == Reading && !strcmp(course()->code, "8462"));
+            assert(!strcmp(read_title, organic_topic_titles[target]));
+            assert(!strncmp(read_content, organic_topic_sections[target], strlen(organic_topic_sections[target])));
+            read_length = 0;
             wrap_topic_reading();
-            bool has_diagram=false;
-            for(int line=0;line<read_length;line++) if(!wrapped[line].source)has_diagram=true;
+            bool has_diagram = false;
+            for (int line = 0; line < read_length; line++) if (!wrapped[line].source) has_diagram = true;
             assert(has_diagram);
+            handle_key(eadk_key_down, false, false);
+            int offset = read_offset;
+            const char *notes = read_content;
+            handle_key(eadk_key_ok, false, false);
+            assert(page == OrganicTopicList && count_for(page) > 0);
+            handle_key(eadk_key_ok, false, false);
+            assert(page == OrganicTopicDetail && organic_topic_stage == 0);
+            handle_key(eadk_key_toolbox, false, false);
+            assert(page == Reading && read_offset == offset && read_content == notes);
+            int row = topic_selection.row;
+            handle_key(eadk_key_toolbox, false, false);
+            assert(page == Topics && topic_selection.row == row);
             back();
-            assert(page==OrganicDetail);
+            assert(page == OrganicDetail && selected_organic_entry() == entry && organic_reference_stage == stage);
             back();
-            diagrams++;
         }
         page=OrganicFamilies;
     }
-    assert(diagrams==18);
+    assert(diagrams == 39 && equations == 18 && stages == 68);
     page=PhysicsList;
     chemistry_sheet=false;
     physics_list_selection=(Selection){0};
@@ -160,6 +241,7 @@ int main(void) {
     assert(physics_list_selection.row==0);
     assert(handle_key(eadk_key_xnt,false,true)); /* Casio ALPHA+A: tenth row. */
     assert(page==PhysicsDetail && physics_selection.row==8);
+    check_grouped_counts();
     check_summary_links();
-    printf("34 first-position Key Ideas pages, all 162 Chemistry entries, 18 formula links, menu shortcuts and search passed. Maximum %d Chemistry lines.\n",maxlines);
+    printf("34 first-position Key Ideas pages, all 162 Chemistry entries, 39 structures, 18 equations and 68 reaction steps, menu shortcuts and search passed. Maximum %d Chemistry lines.\n",maxlines);
 }

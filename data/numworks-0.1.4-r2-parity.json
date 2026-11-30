@@ -1,0 +1,30 @@
+{
+  "repository": "cis5123467-sudo/numai",
+  "release": "0.1.4-r2",
+  "commit": "8e59f1f575298a6064dbb9e73e955e7a12307087",
+  "files": {
+    "src/aqa_catalog.inc": "d0c3a787a30d41c1be3104ea1bc99487288a42d9bedb69c5eab67892ac13bfb9",
+    "src/maths_details.inc": "a03f6186de9eae328f682ad5dcd202c57512089af27782ff042bdd257724b2da",
+    "src/topics.c": "512d295f761ea892c2f67944f412e00f1d6a57c6b99e221f37e1830ad8177d61",
+    "src/chemistry.c": "4c64bed5ce785f004c1397de02c4062486f9a542ad28a2430899523c197c6050",
+    "src/organic.c": "bfc3ebb3562377cefa68eae1ff3275cbe4fe9307c48a929a944b8c1d7b0c496c",
+    "src/organic.h": "18a7e19b7d0fa398c5c69cf7be2f72b27a88ab517c213b5b2759eab86eb1d191",
+    "src/physics.h": "756ae9b75780df3f92882fbe14311fd0a27479e3a55e5f9c1c371bdd96f68b9f",
+    "src/units.h": "f9ac3cb1a852b6122bdab14187697fd88b0cafa3c1004531aab2818ede3fe795"
+  },
+  "git_blobs": {
+    "src/aqa_catalog.inc": "ce36b98f834d74a263121b4b9363eb6df6dfd303",
+    "src/maths_details.inc": "002f8d698b624f4f6c71f8429264b7392253ce89",
+    "src/topics.c": "d33ddffac627a46842ec39b6e41d8c5efba2d446",
+    "src/chemistry.c": "6760b19be4627bf3dd057687543c3388f6524bc3",
+    "src/organic.c": "239bdfb2187895689bd04194e54c9e212370270d",
+    "src/organic.h": "e276d99556f2f68d67aea29c0b021a67b1503801",
+    "src/physics.h": "9c418dcb5ffb9c7d0eeb242e821eaf24fd67580a",
+    "src/units.h": "c94664d13eb0a322fc276cffe6afe076550d9064"
+  },
+  "flattened_includes": {
+    "src/topics.h": "99fcb2317cf9f8a64955da54508050d446aa8513",
+    "src/physics.c": "1799a6e2b0e8f63a4d603e4c061a2c9a62031af6",
+    "src/units.c": "ff72f5e7a2f0255519f91c8847e22969622168aa"
+  }
+}

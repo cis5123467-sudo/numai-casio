@@ -8,9 +8,9 @@ import subprocess
 from PIL import Image
 
 root = Path(__file__).resolve().parents[1]
-output = root / "verification/v0.1.4-r1"
+output = root / "verification/v0.1.4-r2"
 emulator = os.environ.get("CASIO_EMULATOR", "/tmp/numplay-toolchain/emu-build/emucasiocalc")
-addin = root / "release/numai-casio-v0.1.4-r1.g3a"
+addin = root / "release/numai-casio-v0.1.4-r2.g3a"
 
 
 def run(name, keys):
@@ -51,6 +51,33 @@ def family(item):
     assert len(diagrams) == count
 
 
+def reactions(item):
+    number, stages_by_row = item
+    keys = ["OPTN", "4", *(["DOWN"] * (number - 1)), "EXE"]
+    for row, stages in enumerate(stages_by_row, 1):
+        keys.extend((str(row), "wait 0.25s", f"shot equation-{row}-0.png"))
+        for stage in range(1, stages + 1):
+            keys.extend(("RIGHT", "wait 0.25s", f"shot equation-{row}-{stage}.png"))
+        keys.extend(("RIGHT", "wait 0.25s", f"shot equation-{row}-end.png", "EXIT"))
+    folder = run(f"reactions-{number}", keys)
+    for row, stages in enumerate(stages_by_row, 1):
+        frames = [screen(folder, f"equation-{row}-{stage}") for stage in range(stages + 1)]
+        # Each stage has different content below the step counter.
+        assert all(a.crop((0, 23, 396, 210)).tobytes() != b.crop((0, 23, 396, 210)).tobytes()
+                   for a, b in zip(frames, frames[1:])), (number, row)
+        assert frames[-1].tobytes() == screen(folder, f"equation-{row}-end").tobytes(), (number, row)
+
+
+def topic_examples():
+    folder = run("course-examples", ["OPTN", "4", "6", "1", "EXE", "DOWN", "DOWN",
+                                    "wait 0.45s", "shot note.png", "EXE", "wait 0.35s",
+                                    "shot examples.png", "1", "wait 0.35s", "shot structure.png",
+                                    "EXE", "wait 0.45s", "shot returned.png"])
+    note = screen(folder, "note").tobytes()
+    assert note == screen(folder, "returned").tobytes()
+    assert len({note, screen(folder, "examples").tobytes(), screen(folder, "structure").tobytes()}) == 3
+
+
 def shortcuts():
     folder = run("menus", ["SHIFT", "EXE", "1", "wait 0.35s", "shot courses.png",
                            "EXIT", "OPTN", "2", "wait 0.35s", "shot physics.png",
@@ -85,7 +112,10 @@ if __name__ == "__main__":
     with ThreadPoolExecutor(max_workers=3) as pool:
         shortcuts_result = pool.submit(shortcuts)
         links_result = pool.submit(summary_links)
-        list(pool.map(family, enumerate((5, 4, 4, 4, 1), 1)))
+        topic_result = pool.submit(topic_examples)
+        list(pool.map(family, enumerate((5, 5, 7, 4, 8, 5, 5), 1)))
+        list(pool.map(reactions, enumerate(([4] * 8, [4, 4, 4, 3, 3, 3], [2, 2], [7, 4]), 8)))
         shortcuts_result.result()
         links_result.result()
-    print("All 18 molecule diagrams and linked notes, menu shortcuts, yellow-gold header and summary equation navigation passed.")
+        topic_result.result()
+    print("All 39 molecule diagrams, 18 equations and 68 reaction steps passed. Topic examples, Key Ideas links and menu shortcuts passed.")

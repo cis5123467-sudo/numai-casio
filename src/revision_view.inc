@@ -178,7 +178,10 @@ static void wrapped_text(int row, char text[TEXT_WIDTH + 1]) {
 }
 
 static MathBox measure_wrapped_line(int row) {
-    if (!wrapped[row].source) return (MathBox){EADK_SCREEN_WIDTH - 12, OrganicDiagramHeight - 2, 0};
+    if (!wrapped[row].source) {
+        int height = wrapped[row].length < OrganicIsomerComparison ? OrganicOverviewHeight : OrganicDiagramHeight;
+        return (MathBox){EADK_SCREEN_WIDTH - 12, height - 2, 0};
+    }
     if (wrapped[row].higher) return (MathBox){EADK_SCREEN_WIDTH - 12, 7, 7};
     char text[TEXT_WIDTH + 1];
     wrapped_text(row, text);
@@ -189,7 +192,10 @@ static void draw_wrapped_line(int row, int y, MathBox box) {
     const WrappedLine *line = &wrapped[row];
     if (!line->source) {
         if (line->length == OrganicIsomerComparison) draw_organic_comparison(y);
-        else draw_organic_diagram(&organic_molecules[line->length], y, White);
+        else if (line->length < OrganicIsomerComparison) {
+            int reaction = -2 - line->length;
+            draw_organic_reaction(&organic_reactions[reaction], 0, y);
+        } else draw_organic_diagram(&organic_molecules[line->length], y, White, 0);
         return;
     }
     if (line->higher) {

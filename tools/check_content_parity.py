@@ -4,7 +4,7 @@ from pathlib import Path
 import hashlib
 import json
 root=Path(__file__).resolve().parents[1]
-m=json.loads((root/'data/numworks-0.1.4-parity.json').read_text())
+m=json.loads((root/'data/numworks-0.1.4-r2-parity.json').read_text())
 for name,expected in m['files'].items():
     actual=hashlib.sha256((root/name).read_bytes()).hexdigest()
     assert actual==expected,f'Content mismatch against NumWorks {m["release"]}: {name}'
