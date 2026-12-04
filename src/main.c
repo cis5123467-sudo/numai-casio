@@ -32,17 +32,20 @@ typedef enum { Prompt, Toolbox, Chapters, Topics, TopicMenu, Examples, Form, Rea
                UnitGroups, UnitFrom, UnitTo, UnitValue, UnitResult, Favourites,
                ToolForm, ToolOutput, DecimalPlaces, CalcHistory, CalcExtras,
                GeneralMenu, EquationFavourites, SessionName, SessionList, About, HistoryResult, Search, RelatedEquations,
-               OrganicFamilies, OrganicList, OrganicDetail, OrganicTopicList, OrganicTopicDetail } Page;
+               OrganicFamilies, OrganicList, OrganicDetail, OrganicTopicList, OrganicTopicDetail,
+               PascalBounds, PascalDiagram, FunctionGroups, FunctionItems } Page;
 typedef enum { CoursePins, PhysicsPins, ChemistryPins } FavouriteGroup;
 typedef enum { MenuCourses, MenuEquations, MenuNewSession, MenuOpenSession,
                MenuHistory, MenuShortcuts, MenuPreferences, MenuAbout, GeneralCount } GeneralItem;
 enum { CasFavourites, CasPhysics, CasChemistry, CasOrganic, CasUnits, CasRearrange, CasOperationStart,
-       CasTrig = CasOperationStart + OperationCount - 1, CasTriangle, CasSearch, CasCount };
+       CasTrig = CasOperationStart + OperationCount - 1, CasTriangle, CasSearch, CasPascal, CasFunctionToolbox, CasCount };
 static const char *const general_items[GeneralCount] = {
     "Courses", "Equations and CAS", "New Session", "Open Session",
     "History", "Keyboard Shortcuts", "Preferences", "About"
 };
 typedef struct { int row, first; } Selection;
+#include "function_toolbox.inc"
+static Selection function_group, function_item;
 typedef struct {
     char text[EXPRESSION_SIZE];
     int cursor, anchor;
@@ -118,7 +121,7 @@ static bool favourite_origin;
 static const char *pin_notice, *session_error;
 static CalcEntry calculations[CALCULATION_LIMIT];
 static ExtraResult extra_results[EXTRA_LIMIT];
-static int calc_count, calc_row, calc_first, calc_column, extras_count, extras_row, extras_first;
+static int calc_count, calc_row, calc_first, calc_column, extras_count, extras_row;
 static HistoryEntry history[HISTORY_LIMIT];
 static Solution solution;
 static int history_count, history_offset;
@@ -467,10 +470,9 @@ static bool expression_draft(const Field *field, char preview[EXPRESSION_SIZE], 
     }
     if (length + depth + 1 >= EXPRESSION_SIZE) return false;
     memcpy(preview, text, (size_t)length);
-    if (text[length - 1] == '^' || text[length - 1] == '/') preview[length++] = '?';
     memset(preview + length, ')', (size_t)depth);
     preview[length + depth] = 0;
-    *box = large ? measure_calculation(preview, width - 3) : measure_math(preview, width - 3);
+    *box = measure_math_input(preview, width - 3, large);
     return true;
 }
 
@@ -499,7 +501,7 @@ static void expression_entry(int x, int y, int width, int height, const Field *f
     bool selected = focused && field->anchor != field->cursor;
     eadk_color_t paper = selected ? PaleGold : White;
     if (selected) rectangle(x + 3, mid - box.above - 1, box.width + 2, box.above + box.below + 2, paper);
-    MathCanvas canvas = {large ? large_math_text : math_text, rectangle, Ink, paper};
+    MathCanvas canvas = {large ? large_math_text : math_text, rectangle, Ink, paper, PaleGold};
     MathCaret caret = paint_math_input(preview, width - 11, x + 4, mid, &canvas, field->cursor, large);
     if (focused && !selected) rectangle(caret.x, caret.y, 1, caret.height, Blue);
 }
@@ -585,7 +587,11 @@ static const char *selection_text(Page menu, int i) {
         case Examples:
             return i == 0 ? (topic()->example ? "Original example" : "Calculator example") :
                             topic()->detail->examples[i - 1].title;
+        case FunctionGroups: return function_groups[i].name;
+        case FunctionItems: return function_groups[function_group.row].items[i].name;
         case CasMenu:
+            if (i == CasFunctionToolbox) return "Toolbox";
+            if (i == CasPascal) return "Pascal's Triangle";
             if (i == CasSearch) return "Search equations";
             if (i == CasFavourites) return "Favourites";
             if (i == CasPhysics) return physics_sheet_title;
@@ -639,6 +645,8 @@ static int count_for(Page menu) {
             while (organic_topic_entry(organic_course_topic, count) >= 0) count++;
             return count;
         }
+        case FunctionGroups: return sizeof(function_groups)/sizeof(*function_groups);
+        case FunctionItems: return function_groups[function_group.row].count;
         case CasMenu: return CasCount;
         case GeneralMenu: return GeneralCount;
         case EquationFavourites: return 2;
@@ -678,6 +686,8 @@ static Selection *selection_for(Page menu) {
         case OrganicFamilies: return &organic_family;
         case OrganicList: return &organic_choice;
         case OrganicTopicList: return &organic_topic_choice;
+        case FunctionGroups: return &function_group;
+        case FunctionItems: return &function_item;
         case CasMenu: return &cas_selection;
         case PhysicsList: return &physics_list_selection;
         case PhysicsSubjects: return &physics_subject;
@@ -693,7 +703,7 @@ static Selection *selection_for(Page menu) {
 }
 
 static void unit_text(int x, int mid, const char *text, eadk_color_t ink, eadk_color_t paper) {
-    MathCanvas canvas = {math_text, rectangle, ink, paper};
+    MathCanvas canvas = {math_text, rectangle, ink, paper, PaleGold};
     int limit = EADK_SCREEN_WIDTH - 14;
     while (*text && x < limit) {
         if (*text == ' ') { x += CHAR_WIDTH; text++; continue; }
@@ -726,33 +736,70 @@ static void draw_menu_label(int row, int x, int y, eadk_color_t ink, eadk_color_
     draw_text(x, y, label, ink, paper, true);
 }
 
-static void menu_footer(const char *label, int count, int row) {
-    if (count <= MenuShortcutCount) {
-        footer(label);
+enum { MenuTop = 25, MenuRowHeight = 20 };
+typedef struct { int first, end, number, total, previous; } MenuPage;
+
+static int menu_row_height(Page menu, int row) {
+    return menu == PhysicsList ? (row == 0 ? 24 : 78) : MenuRowHeight;
+}
+
+static MenuPage menu_page(Page menu, int count, int row) {
+    MenuPage result = {.total = 1};
+    int previous = 0;
+    for (int first = 0, number = 1; first < count; number++) {
+        const int limit = shortcut_group_end(first, count);
+        int end = first, space = FOOTER - MenuTop;
+        while (end < limit && space >= menu_row_height(menu, end)) {
+            space -= menu_row_height(menu, end++);
+        }
+        if (row >= first && row < end)
+            result = (MenuPage){first, end, number, number, previous};
+        result.total = number;
+        previous = first;
+        first = end;
+    }
+    return result;
+}
+
+static void draw_page_indicator(MenuPage current, int center, int y, eadk_color_t paper) {
+    char number[20];
+    snprintf(number, sizeof(number), "%d/%d", current.number, current.total);
+    int half_width = (int)strlen(number) * CHAR_WIDTH / 2;
+    draw_text(center - half_width, y, number, Ink, paper, true);
+    if (current.number > 1) draw_text(center - half_width - 10, y, "<", Blue, paper, true);
+    if (current.number < current.total) draw_text(center + half_width + 3, y, ">", Blue, paper, true);
+}
+
+static int menu_page_row(MenuPage current, int row, int count, int key) {
+    if (key == eadk_key_left && current.number > 1) return current.previous;
+    if (key == eadk_key_right && current.end < count) return current.end;
+    return row;
+}
+
+static void menu_footer(const char *label, int count, MenuPage current) {
+    if (current.total > 1) {
+        footer("");
+        if (pin_notice) return;
+        const char *hint = count > MenuShortcutCount ? "0: next group" : "OK: open";
+        draw_text(5, FOOTER, hint, Grey, Light, true);
+        draw_page_indicator(current, EADK_SCREEN_WIDTH / 2, FOOTER, Light);
+        draw_text(EADK_SCREEN_WIDTH - 42, FOOTER, "BACK", Grey, Light, true);
         return;
     }
-    char hint[64];
-    snprintf(hint, sizeof(hint), "0: next group (%d/%d)   OK   BACK",
-             row / MenuShortcutCount + 1, (count - 1) / MenuShortcutCount + 1);
-    footer(hint);
+    footer(label);
 }
 
 static void draw_list(const char *title, const char *tag, bool filled) {
-    const int y0 = 25, row_height = 20;
-    const int rows = (FOOTER - y0) / row_height;
     Selection *s = selection_for(page);
     int count = count_for(page);
     header(title, tag, filled);
-    int group_end = shortcut_group_end(s->row, count);
-    if (s->first < shortcut_group_start(s->row)) s->first = shortcut_group_start(s->row);
-    if (s->row < s->first) s->first = s->row;
-    if (s->row >= s->first + rows) s->first = s->row - rows + 1;
-    for (int row = 0; row < rows && s->first + row < group_end; row++) {
-        int i = s->first + row, y = y0 + row * row_height;
+    MenuPage current = menu_page(page, count, s->row);
+    for (int i = current.first; i < current.end; i++) {
+        int y = MenuTop + (i - current.first) * MenuRowHeight;
         bool active = s->row == i;
         eadk_color_t paper = active ? PaleGold : White;
         if (active) {
-            rectangle(4, y, EADK_SCREEN_WIDTH - 9, row_height - 1, paper);
+            rectangle(4, y, EADK_SCREEN_WIDTH - 9, MenuRowHeight - 1, paper);
 
         } else if (page == Toolbox) {
             static const eadk_color_t stripes[] = {Gold, 0x4605, 0x891b, 0xfb40, 0x04d2, 0x0379, 0x295e, 0x4605};
@@ -777,11 +824,10 @@ static void draw_list(const char *title, const char *tag, bool filled) {
                   "Sessions last until NumAI closes.", Grey, White);
     if (!count) string_at(8, 36, page == Favourites ?
                           "No favourites yet. Pin with Shift+TOOLS." : "No saved calculations yet.", Grey, White);
-    scrollbar(s->first, count, rows, y0, row_height * rows);
     menu_footer(page == Settings ? "OK: change   BACK: return" :
            page == Favourites ? "OK: open   SHIFT+TOOLS: unpin   BACK" :
            page == Topics || page == TopicMenu ? "OK: open   SHIFT+TOOLS: pin   BACK" :
-           "OK: choose   UP/DOWN: move   BACK", count, s->row);
+           "OK: choose   UP/DOWN: move   BACK", count, current);
 }
 
 static const struct { const char *key; const char *function; } shortcuts[] = {
@@ -792,6 +838,7 @@ static const struct { const char *key; const char *function; } shortcuts[] = {
     {"0 in long list", "Next shortcut group"},
     {"OK / EXE", "Open item or calculate"},
     {"UP / DOWN", "Move, scroll or change field"},
+    {"LEFT / RIGHT", "Previous / next menu page"},
     {"BACK / HOME", "Go back / return to launcher"},
     {"x/\030/T", "Enter x; ALPHA enters A"},
     {"SHIFT+(", "Enter ="},
@@ -865,18 +912,12 @@ static void display_wrapped_line(const WrappedLine *line, int x, int y, eadk_col
 }
 
 static void draw_physics_list(void) {
-    const int height = 78, favourite_height = 24, top = 25;
     Selection *sel = &physics_list_selection;
     int count = count_for(PhysicsList);
     header(chemistry_sheet ? chemistry_sheet_title : physics_sheet_title, chemistry_sheet ? "8462" : "8463", false);
-    int group_end = shortcut_group_end(sel->row, count);
-    if (sel->first < shortcut_group_start(sel->row)) sel->first = shortcut_group_start(sel->row);
-    if (sel->row < sel->first) sel->first = sel->row;
-    if (sel->row > sel->first + (sel->first == 0 ? 2 : 1)) sel->first = sel->row - 1;
-    int shown = 0;
-    for (int row = sel->first, y = top; row < group_end; row++) {
-        int row_height = row == 0 ? favourite_height : height;
-        if (y + row_height > FOOTER) break;
+    MenuPage current = menu_page(PhysicsList, count, sel->row);
+    for (int row = current.first, y = MenuTop; row < current.end; row++) {
+        int row_height = menu_row_height(PhysicsList, row);
         bool active = row == sel->row;
         eadk_color_t paper = active ? PaleGold : White;
         if (active) {
@@ -903,10 +944,8 @@ static void draw_physics_list(void) {
             }
         }
         y += row_height;
-        shown++;
     }
-    scrollbar(sel->first, count, shown, top, FOOTER - top);
-    menu_footer("TOOLS: search   SHIFT+TOOLS: favourite", count, sel->row);
+    menu_footer("TOOLS: search   SHIFT+TOOLS: favourite", count, current);
 }
 
 static void draw_physics_detail(void) {
@@ -1074,6 +1113,10 @@ static void draw_tool(void) {
 }
 
 #include "calculator_view.inc"
+static void set_field(Field *field, const char *value, bool selected);
+static void edit(Field *field, int key, bool shifted, bool alphabetic, char letter);
+static void back(void);
+#include "pascal_view.inc"
 
 static void draw(void) {
     static Page last_page = About;
@@ -1109,6 +1152,10 @@ static void draw(void) {
         case OrganicTopicList: draw_list("Displayed examples", NULL, false); break;
         case OrganicDetail: case OrganicTopicDetail: draw_organic_detail(); break;
         case CasMenu: draw_list("Equations and CAS", NULL, true); break;
+        case PascalBounds: draw_pascal_bounds(); break;
+        case PascalDiagram: draw_pascal_diagram(); break;
+        case FunctionGroups: draw_list("Toolbox", NULL, true); break;
+        case FunctionItems: draw_list(function_groups[function_group.row].name, NULL, true); break;
         case GeneralMenu: draw_list("NumAI menu", NULL, true); break;
         case EquationFavourites: draw_list("Equation favourites", NULL, false); break;
         case SessionList: draw_list("Open session", NULL, false); break;
@@ -1638,6 +1685,10 @@ static void back(void) {
         case OrganicTopicDetail: page = OrganicTopicList; break;
         case OrganicTopicList: page = Reading; break;
         case CasMenu: page = cas_parent; break;
+        case FunctionGroups: page = CasMenu; break;
+        case FunctionItems: page = FunctionGroups; break;
+        case PascalBounds: page = CasMenu; break;
+        case PascalDiagram: page = PascalBounds; break;
         case GeneralMenu: page = general_parent; general_active = false; break;
         case About: case SessionName: case SessionList: page = GeneralMenu; break;
         case EquationFavourites: page = CasMenu; break;
@@ -1684,6 +1735,27 @@ static void back(void) {
             break;
         default: break;
     }
+}
+
+static void insert_toolbox_example(const char *example) {
+    if (!example) {
+        char previous[EXPRESSION_SIZE+2];
+        snprintf(previous,sizeof(previous),"(%s)",*ans ? ans : "0");
+        insert(&prompt,previous);
+        page = Prompt;
+        return;
+    }
+    int start = selection_start(&prompt);
+    int end = selection_end(&prompt);
+    if (strlen(prompt.text) - (size_t)(end-start) + strlen(example) >= sizeof(prompt.text)) return;
+    insert(&prompt, example);
+    const char *first = strchr(example, '(');
+    if (first && first[1] && first[1] != ')') {
+        const char *last = first+1+strcspn(first+1,",)");
+        prompt.anchor = start+(int)(first+1-example);
+        prompt.cursor = start+(int)(last-example);
+    }
+    page = Prompt;
 }
 
 static void choose(void) {
@@ -1766,6 +1838,8 @@ static void choose(void) {
             switch (cas_selection.row) {
                 case CasFavourites: equation_favourite_selection = (Selection){0}; page = EquationFavourites; break;
                 case CasSearch: begin_search(true); break;
+                case CasPascal: open_pascal(); break;
+                case CasFunctionToolbox: function_group = (Selection){0}; page = FunctionGroups; break;
                 case CasPhysics: case CasChemistry:
                     chemistry_sheet = cas_selection.row == CasChemistry;
                     favourite_origin = equation_from_related = false;
@@ -1787,6 +1861,13 @@ static void choose(void) {
                 case CasTriangle: open_tool(TriangleSolver); break;
                 default: form_for(cas_menu_operation(cas_selection.row), NULL, CasMenu); break;
             }
+            break;
+        case FunctionGroups:
+            function_item = (Selection){0};
+            page = FunctionItems;
+            break;
+        case FunctionItems:
+            insert_toolbox_example(function_groups[function_group.row].items[function_item.row].example);
             break;
         case OrganicFamilies:
             organic_choice = (Selection){0};
@@ -1924,6 +2005,7 @@ static char alpha_character(int key, bool capitals) {
 
 static void edit(Field *field, int key, bool shifted, bool alphabetic, char letter) {
     int from = selection_start(field), to = selection_end(field);
+    bool calculation = field == &prompt && page == Prompt;
     if (letter) {
         const char text[] = {letter, 0};
         if (overwrite_text && from == to && field->text[field->cursor]) field->anchor++;
@@ -1965,7 +2047,10 @@ static void edit(Field *field, int key, bool shifted, bool alphabetic, char lett
             if (field->text[field->cursor])
                 replace_range(field, field->cursor, (int)strlen(field->text), "");
             else set_field(field, "", false);
-        } else if (field->cursor > 0) replace_range(field, field->cursor - 1, field->cursor, "");
+        } else if (field->cursor > 0) {
+            bool empty_group = calculation && field->text[from - 1] == '(' && field->text[from] == ')';
+            replace_range(field, from - 1, from + empty_group, "");
+        }
         return;
     }
     if (function && key == eadk_key_var) {
@@ -1979,10 +2064,23 @@ static void edit(Field *field, int key, bool shifted, bool alphabetic, char lett
         text = previous;
     }
     if (!text && !function && !alphabetic) text = key_text(key);
-    if (text) {
-        if (overwrite_text && from == to && field->text[field->cursor]) field->anchor++;
-        insert(field, text); selecting_text = false;
+    if (!text) return;
+    if (calculation && !strcmp(text, ")") && from == to && field->text[to] == ')') {
+        field->cursor = field->anchor = to + 1;
+        return;
     }
+    if (overwrite_text && from == to && field->text[from]) to++;
+    size_t length = strlen(text);
+    if (calculation && length && text[length - 1] == '(') {
+        if ((size_t)from + length + 1 + strlen(field->text + to) >= sizeof(field->text)) return;
+        char pair[EXPRESSION_SIZE];
+        memcpy(pair, text, length);
+        pair[length] = ')';
+        pair[length + 1] = 0;
+        replace_range(field, from, to, pair);
+        field->anchor = --field->cursor;
+    } else replace_range(field, from, to, text);
+    selecting_text = false;
 }
 
 static void submit_conversion(void) {
@@ -2276,6 +2374,10 @@ static bool handle_key(int key, bool shifted, bool alphabetic) {
         reuse_history();
         return true;
     }
+    if (page == PascalBounds || page == PascalDiagram) {
+        handle_pascal(key, shifted, alphabetic, letter);
+        return true;
+    }
     if (page == SessionName) {
         if (key == eadk_key_back) back();
         else if (key == eadk_key_exe || key == eadk_key_ok) create_session();
@@ -2360,6 +2462,8 @@ static bool handle_key(int key, bool shifted, bool alphabetic) {
         if (shortcut >= 0 && shortcut < extras_count) extras_row = shortcut;
         if (key == eadk_key_up && extras_row>0) extras_row--;
         else if (key == eadk_key_down && extras_row+1<extras_count) extras_row++;
+        else if (key == eadk_key_left || key == eadk_key_right)
+            extras_row = menu_page_row(calc_extras_page(), extras_row, extras_count, key);
         else if ((key==eadk_key_ok || key==eadk_key_exe || (shortcut >= 0 && shortcut < extras_count)) && *extra_results[extras_row].reuse) {
             insert(&prompt,extra_results[extras_row].reuse);
             page=Prompt;
@@ -2376,8 +2480,9 @@ static bool handle_key(int key, bool shifted, bool alphabetic) {
         int count = count_for(page);
         if (key == eadk_key_up && selection->row > 0) selection->row--;
         else if (key == eadk_key_down && selection->row + 1 < count) selection->row++;
-        else if (count && (key == eadk_key_ok || key == eadk_key_right || key == eadk_key_exe)) choose();
-        else if (key == eadk_key_left) back();
+        else if (count && (key == eadk_key_ok || key == eadk_key_exe)) choose();
+        else if (count && (key == eadk_key_left || key == eadk_key_right))
+            selection->row = menu_page_row(menu_page(page, count, selection->row), selection->row, count, key);
         return true;
     }
     if (page == OrganicDetail || page == OrganicTopicDetail) {

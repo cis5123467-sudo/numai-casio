@@ -4,6 +4,7 @@
 #define main calculator_main
 #include "../src/main.c"
 #undef main
+void eadk_display_push_rect(eadk_rect_t rect, const eadk_color_t *pixels) { (void)rect; (void)pixels; }
 #include <assert.h>
 static int footer_rects,unit_rects,raised_digits,literal_slashes;
 static bool check_units;

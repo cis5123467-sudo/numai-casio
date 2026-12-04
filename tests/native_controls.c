@@ -5,8 +5,13 @@
 #define main calculator_main
 #include "../src/main.c"
 #undef main
+void eadk_display_push_rect(eadk_rect_t rect, const eadk_color_t *pixels) { (void)rect; (void)pixels; }
 #include <assert.h>
 #include "../src/casio_keys.h"
+int casio_width(const char *text, int length, bool small, bool bold) {
+    (void)bold;
+    return (length < 0 ? (int)strlen(text) : length) * (small ? 6 : 7);
+}
 static void key(int k) { assert(handle_key(k,false,false)); }
 static void shifted_key(int k) { assert(handle_key(k,true,false)); }
 static void reset_prompt(const char *s) { page=Prompt; native_menu=0; selecting_text=false; set_field(&prompt,s,false); }
@@ -37,7 +42,7 @@ int main(void) {
     reset_prompt(""); shifted_key(eadk_key_xnt); assert(!strcmp(prompt.text,"->"));
     reset_prompt(""); shifted_key(eadk_key_left_parenthesis); assert(!strcmp(prompt.text,"="));
     reset_prompt(""); shifted_key(eadk_key_seven); assert(!strcmp(prompt.text,"pi"));
-    reset_prompt(""); shifted_key(eadk_key_sqrt); assert(!strcmp(prompt.text,"cbrt("));
+    reset_prompt(""); shifted_key(eadk_key_sqrt); assert(!strcmp(prompt.text,"cbrt()") && prompt.cursor == 5);
     reset_prompt(""); shifted_key(eadk_key_power); assert(!strcmp(prompt.text,"log()/log()") && prompt.cursor==4);
     reset_prompt(""); key(eadk_key_ee); assert(!strcmp(prompt.text,"*10^"));
     reset_prompt(""); key(eadk_key_fraction); assert(!strcmp(prompt.text,"/"));
@@ -52,5 +57,47 @@ int main(void) {
     assert(course_list_selection.row>0);
     double v; assert(cas_read_number("cbrt(-27)",&v) && fabs(v+3)<1e-10);
     assert(cas_read_number("log(8)/log(2)",&v) && fabs(v-3)<1e-10);
+    reset_prompt("");
+    key(eadk_key_left_parenthesis); assert(!strcmp(prompt.text,"()") && prompt.cursor == 1);
+    key(eadk_key_backspace); assert(!*prompt.text);
+    key(eadk_key_left_parenthesis); key(eadk_key_two); key(eadk_key_right_parenthesis);
+    assert(!strcmp(prompt.text,"(2)") && prompt.cursor == 3);
+    reset_prompt("");
+    key(eadk_key_var); key(eadk_key_right); key(eadk_key_right);
+    assert(page == CasMenu && cas_selection.row <= CasFunctionToolbox);
+    assert(menu_page(page, CasCount, cas_selection.row).end > CasFunctionToolbox);
+    cas_selection.row = CasFunctionToolbox;
+    key(eadk_key_ok); key(eadk_key_six); key(eadk_key_one);
+    assert(page == Prompt && !strcmp(prompt.text, "binom(12,3,0.2)"));
+    assert(selection_start(&prompt) == 6 && selection_end(&prompt) == 8);
+    key(eadk_key_seven);
+    assert(!strcmp(prompt.text, "binom(7,3,0.2)"));
+    int examples = 0;
+    CalculationValue result;
+    for (int group = 0; group < count_for(FunctionGroups); group++)
+        for (int item = 0; item < function_groups[group].count; item++) {
+            const char *example = function_groups[group].items[item].example;
+            if (!example) continue;
+            if (!cas_calculation(example, true, &result) || !isfinite(result.value)) {
+                fprintf(stderr, "Toolbox example failed: %s\n", example);
+                return 1;
+            }
+            examples++;
+        }
+    assert(examples == 74);
+    assert(cas_calculation("binom(12,3,0.2)", true, &result) && fabs(result.value - 0.23622320128) < 1e-10);
+    assert(cas_calculation("integral(x^2,0,2)", true, &result) && fabs(result.value - 8.0/3) < 1e-8);
+    assert(cas_calculation("slope(x^2,3)", true, &result) && fabs(result.value - 6) < 1e-8);
+    assert(cas_calculation("0.1+0.2", true, &result) && result.value == 3.0/10);
+    page = CasMenu; cas_selection.row = CasPascal; key(eadk_key_ok);
+    assert(page == PascalBounds);
+    key(eadk_key_ok); assert(page == PascalDiagram && pascal_first == 0 && pascal_last == 8);
+    uint64_t coefficients[PascalMaxRow + 1] = {0};
+    pascal_coefficients(66, coefficients);
+    assert(coefficients[33] == UINT64_C(7219428434016265740));
+    key(eadk_key_back); assert(page == PascalBounds);
+    key(eadk_key_seven); key(eadk_key_seven); key(eadk_key_ok);
+    assert(page == PascalBounds && pascal_error);
+    printf("%d Toolbox templates, exact rational decimals, paired brackets and Pascal bounds passed.\n", examples);
     puts("Native alphabet A-Z, case, clipboard copy/cut/paste, overwrite, clear, store, roots/logs, Ans, home, settings, tabs and paging passed");
 }

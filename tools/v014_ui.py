@@ -8,9 +8,9 @@ import subprocess
 from PIL import Image
 
 root = Path(__file__).resolve().parents[1]
-output = root / "verification/v0.1.4-r2"
+output = root / "verification/v0.1.4-r10"
 emulator = os.environ.get("CASIO_EMULATOR", "/tmp/numplay-toolchain/emu-build/emucasiocalc")
-addin = root / "release/numai-casio-v0.1.4-r2.g3a"
+addin = root / "release/numai-casio-v0.1.4-r10.g3a"
 
 
 def run(name, keys):
@@ -108,14 +108,35 @@ def summary_links():
         assert (screen(folder, "links").tobytes() != screen(folder, "fact").tobytes()) == bool(first_equation), name
 
 
+def maths_tools():
+    folder = run("a-level-toolbox", ["OPTN", "RIGHT", "RIGHT", "wait 0.35s",
+                                    "shot cas-page-three.png", "DOWN", "DOWN", "EXE",
+                                    "wait 0.35s", "shot toolbox.png", "6", "1", "wait 0.35s",
+                                    "shot template.png", "EXE", "wait 0.35s", "shot binomial.png",
+                                    "AC", "2", "DIV", "wait 0.35s", "shot denominator.png"])
+    assert len({screen(folder, name).tobytes() for name in
+                ("cas-page-three", "toolbox", "template", "binomial", "denominator")}) == 5
+    save = (folder / "storage/fls0/numai.sav").read_bytes()
+    assert b"binom(12,3,0.2)" in save and b"0.23622" in save
+    draft = screen(folder, "denominator").crop((8, 175, 75, 223))
+    assert (255, 239, 206) in [colour for _, colour in draft.getcolors()]
+    folder = run("pascal", ["OPTN", "RIGHT", "RIGHT", "DOWN", "EXE", "6", "6",
+                            "DOWN", "6", "6", "EXE", "wait 0.35s", "shot row-66.png",
+                            "RIGHT", "RIGHT", "wait 0.35s", "shot panned.png",
+                            "EXIT", "wait 0.35s", "shot bounds.png"])
+    assert len({screen(folder, name).tobytes() for name in ("row-66", "panned", "bounds")}) == 3
+
+
 if __name__ == "__main__":
     with ThreadPoolExecutor(max_workers=3) as pool:
         shortcuts_result = pool.submit(shortcuts)
         links_result = pool.submit(summary_links)
         topic_result = pool.submit(topic_examples)
+        maths_result = pool.submit(maths_tools)
         list(pool.map(family, enumerate((5, 5, 7, 4, 8, 5, 5), 1)))
         list(pool.map(reactions, enumerate(([4] * 8, [4, 4, 4, 3, 3, 3], [2, 2], [7, 4]), 8)))
         shortcuts_result.result()
         links_result.result()
         topic_result.result()
-    print("All 39 molecule diagrams, 18 equations and 68 reaction steps passed. Topic examples, Key Ideas links and menu shortcuts passed.")
+        maths_result.result()
+    print("All 39 molecule diagrams, 18 equations and 68 reaction steps passed. Topic examples, Key Ideas links, paged menus, Calculator Toolbox and Pascal’s Triangle passed.")

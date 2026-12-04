@@ -5,6 +5,7 @@
 #define main calculator_main
 #include "../src/main.c"
 #undef main
+void eadk_display_push_rect(eadk_rect_t rect, const eadk_color_t *pixels) { (void)rect; (void)pixels; }
 #include <assert.h>
 /* Conservative font width for a content-capacity check; actual rendering is
  * checked separately with screenshots from the G3A in the SuperH emulator. */
@@ -173,7 +174,7 @@ int main(void) {
                 const OrganicMolecule *molecule = &organic_molecules[entry];
                 memset(atom_counts, 0, sizeof(atom_counts));
                 count_atoms = true;
-                draw_organic_structure(molecule, EADK_SCREEN_WIDTH / 2, 28, false, White, 0);
+                draw_organic_structure(molecule, EADK_SCREEN_WIDTH / 2, 98, false, White, 0);
                 count_atoms = false;
                 const char *formula = molecule->formula;
                 int expected[4] = {0};

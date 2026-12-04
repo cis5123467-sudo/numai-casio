@@ -19,6 +19,6 @@ with tempfile.TemporaryDirectory(prefix='numai-controls-') as folder:
     exe = Path(folder)/'controls'
     flags = ['-Wl,-dead_strip'] if platform.system()=='Darwin' else ['-Wl,--gc-sections']
     subprocess.run([os.environ.get('CC','cc'),'-std=c11','-w','-ffunction-sections','-fdata-sections',
-        '-DPLATFORM_DEVICE=1','-idirafter',include,'-I',str(root/'src'),
+        '-DPLATFORM_DEVICE=1','-idirafter',include,'-I',str(root/'src'),'-I',str(root/'build'),
         *[str(root/s) for s in sources],*flags,'-lm','-o',str(exe)],check=True)
     subprocess.run([exe],cwd=folder,check=True)

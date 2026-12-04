@@ -1,5 +1,7 @@
 /* The editor remains text-backed. The history and complete draft expressions
  * are laid out as two-dimensional maths while preserving the stored input. */
+#include "calculation_font.inc"
+
 enum { CalcInputColumn, CalcExactColumn, CalcDecimalColumn, CalcDotsColumn };
 enum { CalcTop=21, CalcBottom=EADK_SCREEN_HEIGHT };
 
@@ -8,7 +10,29 @@ static void math_text(int x,int y,const char *text,uint16_t ink,uint16_t paper,b
 }
 
 static void large_math_text(int x,int y,const char *text,uint16_t ink,uint16_t paper,bool small) {
-    casio_text(x,y,text,ink,paper,small,true,false);
+    if (small) {
+        math_text(x, y, text, ink, paper, true);
+        return;
+    }
+    for (; *text; text++, x += 9) {
+        unsigned char glyph = (unsigned char)*text;
+        if (glyph == MathLiteralSlash) glyph = '/';
+        if (glyph == MathMultiply) glyph = 128;
+        if (glyph == MathPi) glyph = 127;
+        if (glyph == MathApprox) glyph = 129;
+        if (glyph < ' ' || glyph > 129) glyph = '?';
+        eadk_color_t pixels[9 * 18];
+        const uint8_t *coverage = calculation_font[glyph - ' '];
+        for (int i = 0; i < 9 * 18; i++) {
+            unsigned a = (coverage[i / 2] >> (i % 2 ? 0 : 4)) & 15;
+            unsigned red = ((ink >> 11) * a + (paper >> 11) * (15 - a)) / 15;
+            unsigned green = (((ink >> 5) & 63) * a + ((paper >> 5) & 63) * (15 - a)) / 15;
+            unsigned blue = ((ink & 31) * a + (paper & 31) * (15 - a)) / 15;
+            pixels[i] = (red << 11) | (green << 5) | blue;
+        }
+        if (x >= 0 && x + 9 <= EADK_SCREEN_WIDTH && y >= 0 && y + 18 <= EADK_SCREEN_HEIGHT)
+            eadk_display_push_rect((eadk_rect_t){x, y, 9, 18}, pixels);
+    }
 }
 
 static int imax(int a,int b) { return a>b?a:b; }
@@ -99,7 +123,7 @@ static void calculation_part(const char *text,int limit,MathBox box,int x,int mi
                              eadk_color_t ink,eadk_color_t paper,bool focused) {
     eadk_color_t background=focused?FocusTint:paper;
     if (focused) rectangle(x-2,mid-box.above-1,box.width+4,box.above+box.below+2,background);
-    MathCanvas canvas={math_text,rectangle,ink,background};
+    MathCanvas canvas={math_text,rectangle,ink,background,PaleGold};
     paint_math(text,limit,x,mid,&canvas);
 }
 
@@ -107,7 +131,7 @@ static void large_calculation_part(const char *text,int limit,MathBox box,int x,
                                    eadk_color_t ink,eadk_color_t paper,bool focused) {
     eadk_color_t background = focused ? FocusTint : paper;
     if (focused) rectangle(x-2,mid-box.above-1,box.width+4,box.above+box.below+2,background);
-    MathCanvas canvas = {large_math_text,rectangle,ink,background};
+    MathCanvas canvas = {large_math_text,rectangle,ink,background,PaleGold};
     paint_calculation(text,limit,x,mid,&canvas);
 }
 
@@ -236,7 +260,7 @@ static void build_trig_extras(const CalculationValue *value) {
 
 static void prepare_calc_extras(void) {
     const CalculationValue *value=&calculations[calc_row].result;
-    extras_count=extras_first=extras_row=0;
+    extras_count=extras_row=0;
     if (value->kind>=ExtraSin) {
         build_trig_extras(value);
         return;
@@ -367,39 +391,53 @@ static void draw_extra_plot(const CalculationValue *v,int y) {
     }
 }
 
+enum { ExtrasTop = 25, ExtrasBottom = FOOTER - 3, ExtrasBody = ExtrasTop + 22,
+       ExtrasPlotHeight = 80 };
+
+static int extra_row_height(const ExtraResult *row, MathBox box) {
+    return !strcmp(row->label, "Mixed fraction") ? 52 : box.above + box.below + 18;
+}
+
+static MenuPage calc_extras_page(void) {
+    MenuPage result = {.total = 1};
+    bool graph = calculations[calc_row].result.kind != ExtraNone;
+    int previous = 0;
+    for (int first = 0, number = 1; first < extras_count; number++) {
+        int end = first, space = ExtrasBottom - ExtrasBody - 1;
+        if (graph && first == 0) space -= ExtrasPlotHeight;
+        while (end < extras_count) {
+            const ExtraResult *row = &extra_results[end];
+            int height = extra_row_height(row, measure_math(row->text, EADK_SCREEN_WIDTH - 40));
+            if (end > first && height > space) break;
+            end++;
+            space -= height;
+        }
+        if (extras_row >= first && extras_row < end)
+            result = (MenuPage){first, end, number, number, previous};
+        result.total = number;
+        previous = first;
+        first = end;
+    }
+    return result;
+}
+
 static void draw_calc_extras(void) {
     const CalculationValue *value=&calculations[calc_row].result;
-    const int y0=25,bottom=FOOTER - 3;
+    const int y0 = ExtrasTop, bottom = ExtrasBottom;
     rectangle(6,y0,EADK_SCREEN_WIDTH - 12,bottom-y0,ModalBar);
     rectangle(7,y0+21,EADK_SCREEN_WIDTH - 14,bottom-y0-22,White);
     string_at((EADK_SCREEN_WIDTH - casio_width("ADDITIONAL RESULTS",-1,false,false))/2,y0+3,"ADDITIONAL RESULTS",White,ModalBar);
-    bool graph=value->kind!=ExtraNone;
-    if (extras_row<extras_first) extras_first=extras_row;
-    for (;;) {
-        int y=y0+22+(graph&&extras_first==0?80:0), last=extras_first-1;
-        for (int i=extras_first;i<extras_count;i++) {
-            const ExtraResult *row=&extra_results[i];
-            MathBox box=measure_math(row->text,EADK_SCREEN_WIDTH - 40);
-            int h=box.above+box.below+18;
-            if (y+h>bottom-1) break;
-            y+=h;
-            last=i;
-        }
-        if (extras_row<=last || extras_first>=extras_row) break;
-        extras_first++;
-    }
-    int y=y0+22;
-    if (graph && extras_first==0) {
+    MenuPage current = calc_extras_page();
+    int y = ExtrasBody;
+    if (value->kind != ExtraNone && current.first == 0) {
         draw_extra_plot(value,y);
-        y+=80;
+        y+=ExtrasPlotHeight;
     }
-    for (int i=extras_first;i<extras_count;i++) {
+    for (int i = current.first; i < current.end; i++) {
         const ExtraResult *row=&extra_results[i];
         MathBox box=measure_math(row->text,EADK_SCREEN_WIDTH - 40);
-        int h=box.above+box.below+18;
-        bool mixed=!strcmp(row->label,"Mixed fraction");
-        if (mixed) h=52;
-        if (y+h>bottom-1 && i!=extras_first) break;
+        int h = extra_row_height(row, box);
+        bool mixed = !strcmp(row->label, "Mixed fraction");
         if (y+h>bottom-1) h=bottom-y-1;
         eadk_color_t paper=i==extras_row?FocusTint:White;
         rectangle(8,y,EADK_SCREEN_WIDTH - 16,h,paper);
@@ -420,6 +458,5 @@ static void draw_calc_extras(void) {
         y+=h;
         if (y>=bottom-1) break;
     }
-    rectangle(0,FOOTER,EADK_SCREEN_WIDTH,14,Light);
-    string_at(5,FOOTER,"UP/DOWN: move   OK: insert   BACK",Grey,Light);
+    menu_footer("UP/DOWN: move   OK: insert   BACK", extras_count, current);
 }

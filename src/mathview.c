@@ -5,7 +5,7 @@
 extern int casio_width(const char *, int, bool, bool);
 
 enum { LayoutLimit = 110, LayoutChars = 112 };
-typedef enum { Text, Adjacent, Fraction, Radical, Raised, Lowered, Parentheses } LayoutKind;
+typedef enum { Text, Placeholder, Adjacent, Fraction, Radical, Raised, Lowered, Parentheses } LayoutKind;
 typedef struct {
     LayoutKind kind;
     int a,b;
@@ -18,7 +18,7 @@ typedef struct {
 } Layout;
 static Layout layouts[LayoutLimit];
 static int count;
-static bool overflow, large;
+static bool overflow, large, editing;
 static const char *cursor;
 static MathCaret caret;
 static int caret_depth;
@@ -31,14 +31,16 @@ static int item(Layout layout) {
     return count;
 }
 
-/* Native glyphs are 9 pixels high (7 for indices), independent of the
- * history row height. The text backend adds one top pixel to normal text. */
-static int half_height(bool small) { return small ? 4 : 5; }
+static int char_width(bool small) { return small ? 6 : large ? 9 : 7; }
+static int half_height(bool small) { return small ? 4 : large ? 9 : 5; }
+static int parenthesis_width(bool small) { return large && !small ? 7 : 5; }
+static int script_overlap(MathBox exponent) { return exponent.above + exponent.below > 8 ? 1 : 4; }
 
 static int leaf(const char *text,int length,char one,bool small) {
-    int above = small ? 3 : 5, below = small ? 4 : 5;
+    int above = small ? 3 : half_height(false), below = half_height(small);
     int pad = one && (one == MathMultiply || one == MathApprox || strchr("+-=<>;",one)) ? 1 : 0;
-    int width = one ? casio_width(&one,1,small,false) : casio_width(text,length,small,false);
+    int width = large && !small ? (one ? 9 : 9 * length) :
+                one ? casio_width(&one,1,small,false) : casio_width(text,length,small,false);
     return item((Layout){.kind=Text,.box={width+2*pad,above,below},
                           .text=text,.length=length,.single=one,.small=small,
                           .start=text,.end=text ? text+length : NULL,.pad=pad});
@@ -49,21 +51,21 @@ static int join(LayoutKind kind,int a,int b) {
     MathBox left = layouts[a].box, right = layouts[b].box, box;
     switch (kind) {
         case Fraction:
-            box = (MathBox){max(left.width,right.width)+4,left.above+left.below+2,right.above+right.below+2};
+            box = (MathBox){max(left.width,right.width)+(large ? 8 : 4),
+                            left.above+left.below+(large ? 2 : 3),right.above+right.below+3};
             break;
         case Radical: box = (MathBox){left.width+10,left.above+3,max(left.below,half_height(false))}; break;
         case Raised:
-            box = (MathBox){left.width+right.width+1,max(left.above,left.above+right.above+right.below-(right.above+right.below>8 ? 1 : 4)),left.below};
+            box = (MathBox){left.width+right.width+1,
+                            max(left.above,left.above+right.above+right.below-script_overlap(right)),left.below};
             break;
         case Lowered:
             box = (MathBox){left.width+right.width+1,left.above,max(left.below,left.below+right.above+right.below-4)};
             break;
         case Parentheses: {
-            bool small = layouts[a].small;
-            int bracket = casio_width("(", 1, small, false);
-            bool stretched = left.above + left.below > 2 * half_height(small);
-            box = (MathBox){left.width + 2 * (bracket + 1),
-                            left.above + (stretched ? 1 : 0), left.below + (stretched ? 1 : 0)};
+            int bracket_width = parenthesis_width(layouts[a].small);
+            box = (MathBox){max(left.width, char_width(layouts[a].small)) + 2 * bracket_width,
+                            left.above+large,left.below+large};
             break;
         }
         default:
@@ -95,10 +97,17 @@ static bool unary_mark(const char *start,const char *p,const char *end) {
 
 static int parse_math(const char *start,const char *end,bool small,int depth);
 
-static int fraction_term(const char *start,const char *end,bool small,int depth) {
+static int structured_operand(const char *start,const char *end,bool small,int depth) {
     while (start<end && *start==' ') start++;
     while (start<end && end[-1]==' ') end--;
-    if (start<end && *start=='(' && closing(start,end)==end-1) { start++; end--; }
+    if (editing && start==end) {
+        int half = half_height(small);
+        return item((Layout){.kind=Placeholder,.box={char_width(small),half,half},
+                              .start=start,.end=end});
+    }
+    if ((!editing || !large) && start<end && *start=='(' && closing(start,end)==end-1) {
+        start++; end--;
+    }
     return parse_math(start,end,small,depth);
 }
 
@@ -124,13 +133,13 @@ static int parse_span(const char *start,const char *end,bool small,int depth) {
     if (level1 || level2 || power) {
         const char *op = level1 ? level1 : level2 ? level2 : power;
         if (*op=='/') {
-            int a = fraction_term(start,op,small,depth+1);
-            int b = fraction_term(op+1,end,small,depth+1);
+            int a = structured_operand(start,op,small,depth+1);
+            int b = structured_operand(op+1,end,small,depth+1);
             return join(Fraction,a,b);
         }
         if (*op=='^') {
             int a = parse_math(start,op,small,depth+1);
-            int b = fraction_term(op+1,end,true,depth+1);
+            int b = structured_operand(op+1,end,true,depth+1);
             return join(Raised,a,b);
         }
         int a = parse_math(start,op,small,depth+1);
@@ -158,6 +167,11 @@ static int parse_span(const char *start,const char *end,bool small,int depth) {
             int left = leaf(p, 1, 0, small), right = leaf(close, 1, 0, small);
             group = join(Adjacent, join(Adjacent, left, child), right);
         } else group = join(root ? Radical : Parentheses, child, 0);
+        if (group) {
+            layouts[group].small = small;
+            layouts[group].start = prefix_end;
+            layouts[group].end = close+1;
+        }
         if (prefix_end>start) {
             int prefix = parse_math(start,prefix_end,small,depth+1);
             group = join(Adjacent,prefix,group);
@@ -208,34 +222,60 @@ static int parse_math(const char *start,const char *end,bool small,int depth) {
     return result;
 }
 
-static int prepare(const char *text,int width,bool big) {
+static int prepare(const char *text,int width,bool big,bool draft) {
     count=0;
     large=big;
+    editing=draft;
     overflow=false;
     int root = parse_math(text,text+strlen(text),false,0);
     if (overflow || !root || layouts[root].box.width>width ||
         layouts[root].box.above+layouts[root].box.below>68) {
         count=0;
         int length=(int)strlen(text);
-        while (length && casio_width(text,length,false,false)>width) length--;
+        while (length && (big ? length * 9 : casio_width(text,length,false,false)) > width) length--;
         root=leaf(text,length,0,false);
     }
     return root;
 }
 
 MathBox measure_math(const char *text,int width) {
-    return layouts[prepare(text,width,false)].box;
+    return layouts[prepare(text,width,false,false)].box;
 }
 
 MathBox measure_calculation(const char *text,int width) {
-    return layouts[prepare(text,width,true)].box;
+    return layouts[prepare(text,width,true,false)].box;
+}
+
+MathBox measure_math_input(const char *text,int width,bool big) {
+    return layouts[prepare(text,width,big,true)].box;
+}
+
+static void paint_parenthesis(const MathCanvas *c, int x, int y, int width, int height, bool right) {
+    if (height < 2) return;
+    int cap = height / 2 < 7 ? height / 2 : 7;
+    for (int row = 0; row < height; row++) {
+        int end = height - 1 - row;
+        int edge = row < end ? row : end;
+        int curve = edge < cap ? cap - edge : 0;
+        int stroke = 8 + (width - 3) * 8 * curve * curve / (cap * cap);
+        for (int col = 0; col < width; col++) {
+            int low = max(stroke, col * 8);
+            int high = stroke + 12 < (col + 1) * 8 ? stroke + 12 : (col + 1) * 8;
+            int coverage = high - low;
+            if (coverage <= 0) continue;
+            unsigned red = ((c->ink >> 11) * coverage + (c->paper >> 11) * (8 - coverage)) / 8;
+            unsigned green = (((c->ink >> 5) & 63) * coverage + ((c->paper >> 5) & 63) * (8 - coverage)) / 8;
+            unsigned blue = ((c->ink & 31) * coverage + (c->paper & 31) * (8 - coverage)) / 8;
+            c->rect(x + (right ? width - 1 - col : col), y + row, 1, 1, (red << 11) | (green << 5) | blue);
+        }
+    }
 }
 
 static void paint(int id,int x,int mid,const MathCanvas *c,int depth) {
     if (!id) return;
     const Layout *l=&layouts[id], *a=&layouts[l->a], *b=&layouts[l->b];
     if (cursor && l->start && l->end && cursor >= l->start && cursor <= l->end && depth >= caret_depth) {
-        int offset = cursor == l->end ? l->box.width : 0;
+        int offset = cursor == l->end && l->kind != Placeholder ? l->box.width : 0;
         bool match = cursor == l->start || cursor == l->end;
         if (l->kind == Text && l->text && cursor >= l->text && cursor <= l->text + l->length) {
             offset = casio_width(l->text, (int)(cursor - l->text), l->small, false);
@@ -244,6 +284,10 @@ static void paint(int id,int x,int mid,const MathCanvas *c,int depth) {
         if (match) {
             caret = (MathCaret){x+offset,mid-l->box.above,l->box.above+l->box.below};
             caret_depth = depth;
+            if (l->kind == Raised && b->kind == Parentheses && cursor == b->end) {
+                caret = (MathCaret){x+offset,mid-a->box.above,a->box.above+a->box.below};
+                caret_depth = depth+2;
+            }
         }
     }
     switch (l->kind) {
@@ -258,18 +302,23 @@ static void paint(int id,int x,int mid,const MathCanvas *c,int depth) {
             c->text(x+l->pad,mid-l->box.above,text,c->ink,c->paper,l->small);
             break;
         }
+        case Placeholder:
+            c->rect(x+1,mid-l->box.above+3,l->box.width-2,l->box.above+l->box.below-6,c->placeholder);
+            break;
         case Adjacent:
             paint(l->a,x,mid,c,depth+1);
             paint(l->b,x+a->box.width+(a->box.width && b->box.width ? 1 : 0),mid,c,depth+1);
             break;
-        case Fraction:
-            c->rect(x,mid,l->box.width,1,c->ink);
-            paint(l->a,x+(l->box.width-a->box.width)/2,mid-a->box.below-1,c,depth+1);
-            paint(l->b,x+(l->box.width-b->box.width)/2,mid+b->box.above+(b->small ? 2 : 1),c,depth+1);
+        case Fraction: {
+            int margin = large ? 2 : 0;
+            c->rect(x+margin,mid,l->box.width-2*margin,1,c->ink);
+            paint(l->a,x+(l->box.width-a->box.width)/2,mid-a->box.below-2,c,depth+1);
+            paint(l->b,x+(l->box.width-b->box.width)/2,mid+b->box.above+2+large,c,depth+1);
             break;
+        }
         case Raised:
             paint(l->a,x,mid,c,depth+1);
-            paint(l->b,x+a->box.width+1,mid-a->box.above-b->box.below+(b->box.above+b->box.below>8 ? 1 : 4),c,depth+1);
+            paint(l->b,x+a->box.width+1,mid-a->box.above-b->box.below+script_overlap(b->box),c,depth+1);
             break;
         case Lowered:
             paint(l->a,x,mid,c,depth+1);
@@ -285,39 +334,27 @@ static void paint(int id,int x,int mid,const MathCanvas *c,int depth) {
             break;
         }
         case Parentheses: {
-            int bracket = casio_width("(",1,l->small,false);
-            int padding = bracket + 1;
-            int close_x = x + padding + a->box.width + 1;
-            paint(l->a,x+padding,mid,c,depth+1);
-            if (a->box.above + a->box.below <= 2 * half_height(l->small)) {
-                int top = mid - (l->small ? 3 : 5);
-                c->text(x,top,"(",c->ink,c->paper,l->small);
-                c->text(close_x,top,")",c->ink,c->paper,l->small);
-            } else {
-                int top = mid-l->box.above+1, bottom = mid+l->box.below-1;
-                for (int y=top;y<=bottom;y++) {
-                    int distance = y-top < bottom-y ? y-top : bottom-y;
-                    int curve = distance >= bracket-1 ? 0 : bracket-1-distance;
-                    c->rect(x+curve,y,1,1,c->ink);
-                    c->rect(close_x+bracket-1-curve,y,1,1,c->ink);
-                }
-            }
+            int width = parenthesis_width(l->small);
+            int top = mid-l->box.above+1, height = l->box.above+l->box.below-2;
+            paint_parenthesis(c, x, top, width, height, false);
+            paint_parenthesis(c, x+l->box.width-width, top, width, height, true);
+            paint(l->a,x+(l->box.width-a->box.width)/2,mid,c,depth+1);
             break;
         }
     }
 }
 
 void paint_math(const char *text,int width,int x,int mid,const MathCanvas *canvas) {
-    paint(prepare(text,width,false),x,mid,canvas,0);
+    paint(prepare(text,width,false,false),x,mid,canvas,0);
 }
 
 void paint_calculation(const char *text,int width,int x,int mid,const MathCanvas *canvas) {
-    paint(prepare(text,width,true),x,mid,canvas,0);
+    paint(prepare(text,width,true,false),x,mid,canvas,0);
 }
 
 MathCaret paint_math_input(const char *text,int width,int x,int mid,const MathCanvas *canvas,
                            int position,bool big) {
-    int id = prepare(text,width,big);
+    int id = prepare(text,width,big,true);
     MathBox box = layouts[id].box;
     caret = (MathCaret){x+box.width,mid-box.above,box.above+box.below};
     caret_depth = -1;
